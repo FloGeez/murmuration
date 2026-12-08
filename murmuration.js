@@ -11,6 +11,8 @@
  *   m.scatter()      // leave the screen
  *   m.setGlyph(glyph) // change the glyph of the whole flock
  *   m.setCount(n)    // add or remove birds; perch again to share the places out
+ *   m.pause()        // freeze the flock where it is: nothing is computed any more, the frozen birds stay drawn
+ *   m.resume()       // fly on from there
  *   m.destroy()      // stop and remove every listener
  */
 // Flock speeds (1 = the original setting at 60 frames/s):
@@ -45,12 +47,12 @@ export function createMurmuration(canvas, opts = {}) {
   // the view: the viewport scrolled over the page, or the canvas itself
   const inCanvas = opts.frame === 'canvas';
   const viewX = () => (inCanvas ? 0 : scrollX), viewY = () => (inCanvas ? 0 : scrollY);
-  let zoneFn = null, Z = null, anchor = null, origin = [0, 0], prevAnchor = null, prevOrigin = [0, 0], lift = [0, 0], centred = false, waitEnd = 0, vw = inCanvas ? canvas.clientWidth : innerWidth, vh = inCanvas ? canvas.clientHeight : innerHeight, dpr = 1, raf = 0, mx = null, my = null, running = true;
+  let zoneFn = null, Z = null, anchor = null, origin = [0, 0], prevAnchor = null, prevOrigin = [0, 0], lift = [0, 0], centred = false, waitEnd = 0, vw = inCanvas ? canvas.clientWidth : innerWidth, vh = inCanvas ? canvas.clientHeight : innerHeight, dpr = 1, raf = 0, mx = null, my = null, running = true, paused = false, frozen = 0;
   const resize = () => {
     dpr = Math.min(2, window.devicePixelRatio || 1);
     if (inCanvas) { vw = canvas.clientWidth; vh = canvas.clientHeight; } else { vw = innerWidth; vh = innerHeight; canvas.style.width = vw + 'px'; canvas.style.height = vh + 'px'; }
     canvas.width = vw * dpr; canvas.height = vh * dpr;
-    if (reduced) draw();
+    if (reduced) draw(); else if (paused) draw(frozen);
   };
   const B = [], grid = new Map();
   const bird = (k) => ({ x: viewX() + vw * (0.2 + Math.random() * 0.6), y: viewY() + vh * Math.random() * 0.5, vx: Math.random() - 0.5, vy: Math.random() - 0.5, t: null, perched: false, away: false, ph: Math.random() * 6.283, c: colors[k % colors.length] });
@@ -221,7 +223,7 @@ export function createMurmuration(canvas, opts = {}) {
       if (v > vmax) { b.vx = b.vx / v * vmax; b.vy = b.vy / v * vmax; } else if (v < vmin && v > 0) { b.vx = b.vx / v * vmin; b.vy = b.vy / v * vmin; }
       b.x += b.vx * k; b.y += b.vy * k;
     }
-    draw(now);
+    frozen = now; draw(now);
   }
   function draw(now = 0) {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, vw, vh);
@@ -256,12 +258,14 @@ export function createMurmuration(canvas, opts = {}) {
   }
   // at rest (all perched, nothing moves) nothing is recomputed: the flock is only redrawn on scroll or resize
   let idle = false, dirty = true;
-  const wake = () => { dirty = true; };
+  // paused, the frozen flock is only redrawn where the page has scrolled
+  const wake = () => { dirty = true; if (paused) draw(frozen); };
   addEventListener('scroll', wake, { passive: true, signal }); addEventListener('resize', wake, { signal });
   // The step follows real time, not the number of frames: same speed at 60, 120 or 144 Hz.
   // Capped at 3 frames so that a hiccup (throttled tab, garbage collector) does not teleport the flock.
   let prevT = 0;
   const loop = (t) => {
+    if (paused) { raf = 0; return; }
     const dt = prevT ? Math.min(3, (t - prevT) / (1000 / 60)) : 1; prevT = t;
     // at rest, a shape whose anchor moves on its own (an animated element, a timeline) still follows it
     if (running && idle && !dirty && anchor) { const o = at(); dirty = o[0] !== origin[0] || o[1] !== origin[1]; }
@@ -275,6 +279,9 @@ export function createMurmuration(canvas, opts = {}) {
     setColors(c) { idle = false; colors = c; B.forEach((b, k) => { b.c = colors[k % colors.length]; }); if (reduced) draw(); },
     setGlyph(g) { idle = false; useGlyph(g); lift = liftFor(); if (reduced) draw(); },
     setCount(n) { idle = false; while (B.length < n) B.push(bird(B.length)); B.length = Math.max(0, n); if (reduced) draw(); },
+    pause() { paused = true; cancelAnimationFrame(raf); raf = 0; },
+    // the first step after a pause is a single frame: the flock does not jump over the time it was frozen
+    resume() { if (!paused) return; paused = false; if (!reduced && !raf) { prevT = 0; dirty = true; raf = requestAnimationFrame(loop); } },
     destroy() { cancelAnimationFrame(raf); life.abort(); if (sizeWatch) sizeWatch.disconnect(); },
   };
 }

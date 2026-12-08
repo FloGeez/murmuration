@@ -21,7 +21,7 @@ m.perch(fitShape(sampleShape(ring, 288), { width: canvas.clientWidth, height: ca
 });
 ```
 
-`m.fly()` lets the flock fly freely, `m.scatter()` sends it away, `m.setColors(colors)` and `m.setGlyph(glyph)` restyle it, `m.setCount(n)` adds or removes birds (perch again to share the places out), `m.destroy()` stops it and removes its listeners.
+`m.fly()` lets the flock fly freely, `m.scatter()` sends it away, `m.setColors(colors)` and `m.setGlyph(glyph)` restyle it, `m.setCount(n)` adds or removes birds (perch again to share the places out), `m.pause()` freezes the flock where it is (nothing is computed any more, the frozen birds stay drawn, for instance under a dialog) and `m.resume()` lets it fly on, `m.destroy()` stops it and removes its listeners.
 
 A glyph is any SVG path facing right. Birds, fish and leaves work, and so does plain geometry: a dot, a square, or a triangle that travels nose first, the classic way of drawing boids.
 
