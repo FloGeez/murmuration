@@ -80,6 +80,8 @@ onUnmounted(() => m.destroy());
 
 `prefers-reduced-motion` is honoured: the birds are placed without moving.
 
+At rest, when every bird is perched or gone off screen, no frame runs at all: the flock wakes on scroll, resize, the pointer near shy birds, or any method call. A shape on an `anchor` that moves on its own is still followed: the anchor is checked a few times a second, and frame by frame while it moves. With `frame: 'canvas'`, nothing runs while the canvas is out of view.
+
 ## Shapes
 
 A shape is a function that draws on a 720 × 640 canvas: fill the matter (`solid`), hollow out the holes (`hollow`). `sampleShape(draw, count)` turns it into about `count` landing points, cached per shape; `fitShape(points, { width, height }, { zoom, dx, dy })` centres them in a box. A shape that changes over time gives its cache key, as `draw.key()` or the `{ key }` option.

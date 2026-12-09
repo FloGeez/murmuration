@@ -14,6 +14,7 @@
  *   m.pause()        // freeze the flock where it is: nothing is computed any more, the frozen birds stay drawn
  *   m.resume()       // fly on from there
  *   m.destroy()      // stop and remove every listener
+ * At rest (every bird perched, or gone off screen) no frame runs until something moves; in a canvas, nothing runs while it is out of view.
  */
 // Flock speeds (1 = the original setting at 60 frames/s):
 // SPEED_PERCH for birds on their way to a place (shapes, wire, path); SPEED_FREE for the circling flock, slower:
@@ -58,7 +59,7 @@ export function createMurmuration(canvas, opts = {}) {
   const bird = (k) => ({ x: viewX() + vw * (0.2 + Math.random() * 0.6), y: viewY() + vh * Math.random() * 0.5, vx: Math.random() - 0.5, vy: Math.random() - 0.5, t: null, perched: false, away: false, ph: Math.random() * 6.283, c: colors[k % colors.length] });
   for (let k = 0; k < (opts.count || 170); k++) B.push(bird(k));
   resize(); addEventListener('resize', resize, { signal });
-  const sizeWatch = inCanvas && 'ResizeObserver' in window ? new ResizeObserver(resize) : null;
+  const sizeWatch = inCanvas && 'ResizeObserver' in window ? new ResizeObserver(() => { resize(); wake(); }) : null;
   if (sizeWatch) sizeWatch.observe(canvas);
   // the pointer, in the view's coordinates: recomputed on scroll too (the pointer stays still, the page moves)
   let px0 = null, py0 = null;
@@ -66,7 +67,7 @@ export function createMurmuration(canvas, opts = {}) {
     if (px0 == null) return;
     // in a canvas shown smaller or larger than its own size (CSS zoom, a transform), the pointer is brought back to the canvas's units
     if (inCanvas) { const r = canvas.getBoundingClientRect(); mx = (px0 - r.left) * (r.width ? vw / r.width : 1); my = (py0 - r.top) * (r.height ? vh / r.height : 1); } else { mx = px0 + scrollX; my = py0 + scrollY; }
-    if (shy) dirty = true;
+    if (shy) wake();
   };
   addEventListener('pointermove', (e) => { px0 = e.clientX; py0 = e.clientY; track(); }, { passive: true, signal });
   addEventListener('scroll', track, { passive: true, signal });
@@ -105,7 +106,7 @@ export function createMurmuration(canvas, opts = {}) {
   //   shy: perched birds fly off when the pointer comes close (see startle)
   //   centred: each bird's middle sits on its point, not its feet (the glyph's anchor): to fill a shape exactly
   function perch(T, { instant = false, rest = 'fly', anchor: anc = null, zone = null, keep = Infinity, shy: isShy = false, centred: isCentred = false } = {}) {
-    idle = false; shy = isShy;
+    stir(); shy = isShy;
     zoneFn = rest === 'circle' ? zone : null;
     // the flock re-forms: perched birds fly off one after the other, from left to right
     const now = performance.now(), before = B.map((b) => (b.perched && b.t && !reduced && !instant ? b.t : null));
@@ -135,9 +136,9 @@ export function createMurmuration(canvas, opts = {}) {
     waitEnd = now + 700;
     if (reduced || instant) { B.forEach((b) => { if (b.t) { b.x = b.t[0] + origin[0]; b.y = b.t[1] + origin[1]; b.perched = true; } }); draw(); }
   }
-  function fly() { idle = false; shy = false; anchor = null; centred = false; lift = [0, 0]; zoneFn = null; B.forEach((b) => { takeOff(b); comeBack(b); }); if (reduced) draw(); }
+  function fly() { stir(); shy = false; anchor = null; centred = false; lift = [0, 0]; zoneFn = null; B.forEach((b) => { takeOff(b); comeBack(b); }); if (reduced) draw(); }
   function scatter() {
-    idle = false; shy = false;
+    stir(); shy = false;
     anchor = null; centred = false; lift = [0, 0]; zoneFn = null;
     B.forEach((b) => { takeOff(b); leave(b); });
     if (reduced) draw();
@@ -256,32 +257,46 @@ export function createMurmuration(canvas, opts = {}) {
     }
     ctx.restore();
   }
-  // at rest (all perched, nothing moves) nothing is recomputed: the flock is only redrawn on scroll or resize
-  let idle = false, dirty = true;
+  // At rest (all perched, or gone off screen) the loop sleeps: no frame is scheduled at all.
+  // Anything that can change the picture wakes it: scroll, resize, the pointer near shy birds, every method below.
+  let idle = false, dirty = true, still = 0, watch = 0, inView = true;
   // paused, the frozen flock is only redrawn where the page has scrolled
-  const wake = () => { dirty = true; if (paused) draw(frozen); };
+  const wake = () => {
+    dirty = true; clearTimeout(watch);
+    if (paused) draw(frozen); else if (!reduced && running && inView && !raf) raf = requestAnimationFrame(loop);
+  };
+  const stir = () => { idle = false; wake(); };
   addEventListener('scroll', wake, { passive: true, signal }); addEventListener('resize', wake, { signal });
+  // asleep on a shape whose anchor moves on its own (an animated element, a timeline): the anchor is checked 4 times a second
+  const check = () => { if (paused || raf || !anchor || !running || !inView) return; const o = at(); if (o[0] !== origin[0] || o[1] !== origin[1]) wake(); else watch = setTimeout(check, 250); };
   // The step follows real time, not the number of frames: same speed at 60, 120 or 144 Hz.
   // Capped at 3 frames so that a hiccup (throttled tab, garbage collector) does not teleport the flock.
   let prevT = 0;
   const loop = (t) => {
-    if (paused) { raf = 0; return; }
+    raf = 0;
+    if (paused || !running || !inView) { prevT = 0; return; }
     const dt = prevT ? Math.min(3, (t - prevT) / (1000 / 60)) : 1; prevT = t;
-    // at rest, a shape whose anchor moves on its own (an animated element, a timeline) still follows it
-    if (running && idle && !dirty && anchor) { const o = at(); dirty = o[0] !== origin[0] || o[1] !== origin[1]; }
-    if (running && (!idle || dirty)) { dirty = false; step(dt); idle = B.every((b) => (b.perched && !b.wait) || (b.away && offscreen(b))); }
+    // at rest on an anchor, it is still followed frame by frame while it moves
+    if (idle && !dirty && anchor) { const o = at(); dirty = o[0] !== origin[0] || o[1] !== origin[1]; }
+    if (!idle || dirty) { dirty = false; still = 0; step(dt); idle = B.every((b) => (b.perched && !b.wait) || (b.away && offscreen(b))); }
+    // nothing moved: sleep, at once, or after half a second without the anchor moving
+    // the first step after a sleep is a single frame, as after a pause
+    else if (++still > (anchor ? 30 : 0)) { prevT = 0; if (anchor) watch = setTimeout(check, 250); return; }
     raf = requestAnimationFrame(loop);
   };
-  if (reduced) { addEventListener('scroll', () => { if (anchor) { origin = at(); B.forEach((b) => { if (b.perched && b.t) { b.x = b.t[0] + origin[0]; b.y = b.t[1] + origin[1]; } }); } draw(); }, { passive: true, signal }); draw(); } else loop();
-  document.addEventListener('visibilitychange', () => { running = !document.hidden; }, { signal });
+  if (reduced) { addEventListener('scroll', () => { if (anchor) { origin = at(); B.forEach((b) => { if (b.perched && b.t) { b.x = b.t[0] + origin[0]; b.y = b.t[1] + origin[1]; } }); } draw(); }, { passive: true, signal }); draw(); } else loop(performance.now());
+  document.addEventListener('visibilitychange', () => { running = !document.hidden; if (running) wake(); }, { signal });
+  // a flock in a canvas stops while the canvas is out of view, and flies on when it comes back
+  const viewWatch = inCanvas && 'IntersectionObserver' in window ? new IntersectionObserver((entries) => { inView = entries[entries.length - 1].isIntersecting; if (inView) wake(); }) : null;
+  if (viewWatch) viewWatch.observe(canvas);
   return {
     perch, fly, scatter,
-    setColors(c) { idle = false; colors = c; B.forEach((b, k) => { b.c = colors[k % colors.length]; }); if (reduced) draw(); },
-    setGlyph(g) { idle = false; useGlyph(g); lift = liftFor(); if (reduced) draw(); },
-    setCount(n) { idle = false; while (B.length < n) B.push(bird(B.length)); B.length = Math.max(0, n); if (reduced) draw(); },
-    pause() { paused = true; cancelAnimationFrame(raf); raf = 0; },
+    setColors(c) { colors = c; B.forEach((b, k) => { b.c = colors[k % colors.length]; }); stir(); if (reduced) draw(); },
+    setGlyph(g) { useGlyph(g); lift = liftFor(); stir(); if (reduced) draw(); },
+    setCount(n) { while (B.length < n) B.push(bird(B.length)); B.length = Math.max(0, n); stir(); if (reduced) draw(); },
+    pause() { paused = true; cancelAnimationFrame(raf); raf = 0; clearTimeout(watch); },
     // the first step after a pause is a single frame: the flock does not jump over the time it was frozen
-    resume() { if (!paused) return; paused = false; if (!reduced && !raf) { prevT = 0; dirty = true; raf = requestAnimationFrame(loop); } },
-    destroy() { cancelAnimationFrame(raf); life.abort(); if (sizeWatch) sizeWatch.disconnect(); },
+    resume() { if (!paused) return; paused = false; prevT = 0; wake(); },
+    destroy() { cancelAnimationFrame(raf); clearTimeout(watch); life.abort(); if (sizeWatch) sizeWatch.disconnect(); if (viewWatch) viewWatch.disconnect(); },
   };
 }
