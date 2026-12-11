@@ -86,6 +86,26 @@ At rest, when every bird is perched or gone off screen, no frame runs at all: th
 
 A shape is a function that draws on a 720 × 640 canvas: fill the matter (`solid`), hollow out the holes (`hollow`). `sampleShape(draw, count)` turns it into about `count` landing points, cached per shape; `fitShape(points, { width, height }, { zoom, dx, dy })` centres them in a box. A shape that changes over time gives its cache key, as `draw.key()` or the `{ key }` option.
 
+## In a terminal
+
+`@flogeez/murmuration/braille` is the same flock with no canvas: each bird is a braille dot, two across and four down in each cell, and a cell takes the shade of its most crowded bird. It runs under Node and in a worker, and draws through any terminal library.
+
+```js
+import { createBraille } from '@flogeez/murmuration/braille';
+import { createLettering } from '@flogeez/murmuration/lettering';
+import { parse } from 'opentype.js';
+
+const flock = createBraille({ count: 300, shades: [0x3a3a44, 0x5e5c6b, 0x8a8896, 0xb8b6c2, 0xe6e4ec] });
+flock.useLettering(createLettering(parse(fontBuffer)));   // only to write words
+
+// each frame, in a rect of columns × rows cells, the pointer in cells or null
+flock.step({ time, delta, columns, rows, pointer: [column, row] });
+flock.draw((column, row, char, colour) => { /* put char (a code point) at the cell, in colour (0xrrggbb) */ });
+flock.write('hello');
+```
+
+`flock.form(shape)` lands on a shape of `sampleShape` (where `OffscreenCanvas` exists), `flock.land(key, places, zone)` perches on places in the flock's pixels (`PX` of them per dot, see `atDot` and `atCell`), `flock.fly()` lets it fly freely, `flock.lead([x, y])` makes it follow a point and `flock.hunt([x, y])` sends a falcon through it. `@flogeez/murmuration/lettering` lays a word out in any font opentype.js reads, and fills any outline on the dot grid.
+
 ## A page in scenes
 
 ```js

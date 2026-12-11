@@ -1,13 +1,15 @@
 {
   "name": "@flogeez/murmuration",
-  "version": "0.1.6",
-  "description": "A flock of birds that draws shapes on a canvas: lands on points, circles a zone, shies away from the pointer, follows the page section by section. Plain ES modules, no build, no dependency.",
+  "version": "0.2.0",
+  "description": "A flock of birds that draws shapes on a canvas, or in braille in a terminal: lands on points, circles a zone, shies away from the pointer, follows the page section by section. Plain ES modules, no build, no dependency.",
   "keywords": [
     "murmuration",
     "flock",
     "boids",
     "canvas",
     "animation",
+    "braille",
+    "terminal",
     "starlings"
   ],
   "author": "Florian Etourneau",
@@ -24,7 +26,9 @@
     "./murmuration": "./murmuration.js",
     "./scenes": "./scenes.js",
     "./shapes": "./shapes.js",
-    "./loop": "./loop.js"
+    "./loop": "./loop.js",
+    "./braille": "./braille.js",
+    "./lettering": "./lettering.js"
   },
   "files": [
     "*.js"
