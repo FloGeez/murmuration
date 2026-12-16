@@ -133,7 +133,8 @@ export function createBraille(opts = {}) {
     const k = Math.min((dw * 0.9) / 720, (dh * 0.84) / 640);
     const width = Math.max(1, Math.round(720 * k)), height = Math.max(1, Math.round(640 * k));
     const data = typeof OffscreenCanvas === 'undefined' ? drawnWithPen(draw, width, height, k) : drawnOnCanvas(draw, width, height, k);
-    if (!data) return;
+    // a shape that could not be drawn: the flock flies freely
+    if (!data) { fly(); return; }
     const places = placesOf({ width, height, data }, Math.round(birds.length * WRITERS));
     const ox = (dw - width) / 2, oy = (dh - height) * 0.75;
     zone = { x: vw / 2, y: Math.max(12, oy * PX * 0.5), rx: width * PX * 0.3, ry: Math.max(12, oy * PX * 0.4) };
