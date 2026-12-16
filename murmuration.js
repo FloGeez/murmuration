@@ -5,7 +5,7 @@
  *          'canvas' — the flock lives inside the canvas itself (a plate, a slide), in the canvas's own coordinates
  *   glyph: the perched bird, { path: SVG path d, anchor: [x, y] (the point that sits on its place), scale, flight }; a plain bird by default
  *          flight: 'wings' (default) draws flying birds as flapping wings; 'glyph' draws the glyph itself, turned towards its heading (a fish, a leaf)
- *   m.perch(points, options)  // land on a list of [x, y] points (document coordinates); options: see perch
+ *   m.perch(points, options)  // land on a list of [x, y] points (document coordinates), [x, y, colour] to colour the bird there; options: see perch
  *   (choosing the scene, section by section, is the scene engine's job: scenes.js)
  *   m.fly()          // fly freely in the viewport's margin
  *   m.scatter()      // leave the screen
@@ -234,14 +234,16 @@ export function createMurmuration(canvas, opts = {}) {
     ctx.translate(-viewX(), -viewY()); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
     for (const b of B) {
       if (offscreen(b)) continue;
+      // a place may carry a colour ([x, y, colour]): the bird bound for it wears it
+      const c = (b.t && b.t[2]) || b.c;
       if (b.perched) {
-        ctx.globalAlpha = 1; ctx.save(); ctx.translate(b.x - GX * S, b.y - GY * S); ctx.scale(S, S); ctx.fillStyle = b.c; ctx.fill(GLYPH); ctx.restore();
+        ctx.globalAlpha = 1; ctx.save(); ctx.translate(b.x - GX * S, b.y - GY * S); ctx.scale(S, S); ctx.fillStyle = c; ctx.fill(GLYPH); ctx.restore();
       } else if (!reduced && glyph.flight === 'glyph') {
-        ctx.globalAlpha = b.t ? 0.95 : 0.5; ctx.save(); ctx.translate(b.x, b.y); ctx.rotate(Math.atan2(b.vy, b.vx)); ctx.scale(S, S); ctx.translate(-GX, -GY); ctx.fillStyle = b.c; ctx.fill(GLYPH); ctx.restore();
+        ctx.globalAlpha = b.t ? 0.95 : 0.5; ctx.save(); ctx.translate(b.x, b.y); ctx.rotate(Math.atan2(b.vy, b.vx)); ctx.scale(S, S); ctx.translate(-GX, -GY); ctx.fillStyle = c; ctx.fill(GLYPH); ctx.restore();
       } else if (!reduced) {
         ctx.globalAlpha = b.t ? 0.95 : 0.5;
         const w = Math.sin(now * 16 + b.ph) * 2.4; ctx.save(); ctx.translate(b.x, b.y); ctx.rotate(Math.atan2(b.vy, b.vx) * 0.25);
-        ctx.strokeStyle = b.c; ctx.lineWidth = 1.6; ctx.beginPath(); ctx.moveTo(-5, w); ctx.quadraticCurveTo(-2.4, -1.2, 0, 0.9); ctx.quadraticCurveTo(2.4, -1.2, 5, w); ctx.stroke(); ctx.restore();
+        ctx.strokeStyle = c; ctx.lineWidth = 1.6; ctx.beginPath(); ctx.moveTo(-5, w); ctx.quadraticCurveTo(-2.4, -1.2, 0, 0.9); ctx.quadraticCurveTo(2.4, -1.2, 5, w); ctx.stroke(); ctx.restore();
       }
     }
     ctx.globalAlpha = 1;

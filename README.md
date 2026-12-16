@@ -86,6 +86,20 @@ At rest, when every bird is perched or gone off screen, no frame runs at all: th
 
 A shape is a function that draws on a 720 × 640 canvas: fill the matter (`solid`), hollow out the holes (`hollow`). `sampleShape(draw, count)` turns it into about `count` landing points, cached per shape; `fitShape(points, { width, height }, { zoom, dx, dy })` centres them in a box. A shape that changes over time gives its cache key, as `draw.key()` or the `{ key }` option.
 
+## Pictures
+
+Any picture can become a shape: give its pixels, as `getImageData` returns them, and the flock lands on its silhouette (a logo, a cut-out) or spreads over its tones, denser where it is dark, like an engraving in dots.
+
+```js
+import { sampleImage, pixelsOf, detailOf, shareFor, fitShape } from '@flogeez/murmuration';
+
+const pixels = pixelsOf(image);                          // an <img>, a canvas, a video frame
+const count = Math.round(320 * shareFor(detailOf(pixels)));
+m.perch(fitShape(sampleImage(pixels, count, { colors: true }), box), { rest: 'circle' });
+```
+
+`{ colors: true }` gives each point the picture's colour there, `[x, y, '#rrggbb']`, and the bird that lands on it wears it. `detailOf(pixels)` says how detailed the picture is, from 0 (a disc) to 1 (text, a face), and `shareFor(detail)` the share of the flock it asks for, from half to nearly all: land that many and let the others circle above. By default a picture with transparency is drawn as a silhouette, any other as tones. The engine decodes nothing: under Node, decode with any library and pass `{ width, height, data }`. Options: `mode` ('shape' or 'tones'), `invert`, `threshold`, `contrast`. In a terminal, `flock.picture(pixels, { colors: true })` does the same, landing the share the picture asks for (or `share`), and `@flogeez/murmuration/image` holds the pieces (`toneOf`, `silhouette`, `stipple`).
+
 ## In a terminal
 
 `@flogeez/murmuration/braille` is the same flock with no canvas: each bird is a braille dot, two across and four down in each cell, and a cell takes the shade of its most crowded bird. It runs under Node and in a worker, and draws through any terminal library.

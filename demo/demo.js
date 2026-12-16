@@ -1,6 +1,7 @@
 /* The murmuration demo: one flock for the whole page (frame: 'page'), driven by createScenes.
    The first screen is a playground (type, draw, change the glyph); the sections below show the scene engine. */
-import { createMurmuration, createScenes, PLAIN_BIRD, sampleShape, fitShape, solid, hollow } from '../index.js';
+import { createMurmuration, createScenes, PLAIN_BIRD, sampleShape, sampleImage, pixelsOf, fitShape, solid, hollow } from '../index.js';
+import { modeOf, toneOf, detailOf, shareFor } from '../image.js';
 
 const $ = (id) => document.getElementById(id);
 const root = document.documentElement;
@@ -50,13 +51,14 @@ const shapes = [
   { name: 'Ring', action: 'ring', draw: ring, icon: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4"/>' },
   { name: 'Heart', action: 'heart', draw: heart, icon: '<path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10Z"/>' },
   { name: 'Star', action: 'star', draw: star, icon: '<path d="m12 3 2.6 5.6 6 .7-4.5 4.1 1.2 6L12 16.4 6.7 19.4l1.2-6L3.4 9.3l6-.7Z"/>' },
+  { name: 'A picture', action: 'picture', icon: '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="m21 16-5-5-10 8"/>' },
   { name: 'Draw a line', action: 'draw', icon: '<path d="M4 20c3-1 4-4 7-4s3 3 6 2 3-5 3-5"/><path d="m15 4 5 5-8 8H7v-5Z"/>' },
   { name: 'Free flight', action: 'fly', icon: '<path d="M3 9h11a3 3 0 1 0-3-3M3 15h15a3 3 0 1 1-3 3M3 12h7"/>' },
   { name: 'Scatter', action: 'scatter', icon: '<path d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7"/>' },
 ];
 
 /* ——— State ——— */
-const state = { glyph: 0, count: 320, scale: 1, density: 1, action: 'fly', line: null, lines: 0, codeOpen: false, cheer: false };
+const state = { glyph: 0, count: 320, countBefore: null, scale: 1, density: 1, action: 'fly', line: null, lines: 0, picture: null, pictures: 0, pictureMode: '', codeOpen: false, cheer: false };
 let rev = 0; // bumped when the number of birds or places changes: every scene lands again
 let layout = 0; // bumped when the sections change width (the code panel pushes them): their scenes land again
 const theme = () => root.dataset.theme;
@@ -85,7 +87,7 @@ const fitBounds = (pts, { width, height }, max = 2.4) => {
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   for (const [x, y] of pts) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
   const s = Math.min(width / (x1 - x0 || 1), height / (y1 - y0 || 1), max), ox = (width - (x1 - x0) * s) / 2, oy = (height - (y1 - y0) * s) / 2;
-  return pts.map(([x, y]) => [ox + (x - x0) * s, oy + (y - y0) * s]);
+  return pts.map(([x, y, ...rest]) => [ox + (x - x0) * s, oy + (y - y0) * s, ...rest]);
 };
 const orbitAbove = (box) => () => ({ x: box.left + box.width / 2, y: box.top - 8, rx: Math.min(box.width * 0.25, 220), ry: 22 });
 
@@ -150,6 +152,7 @@ function stagePose() {
     const line = lineShape(state.line, box);
     return { points: line.back(sampleShape(line.draw, Math.min(state.count, Math.round(240 * state.density)), { key: 'line' + state.lines })), anchor: () => [box.left, box.top], ...rest };
   }
+  if (state.action === 'picture' && state.picture) return landed(box, fitBounds(legible(sampleImage(state.picture, pictureCount(), pictureOptions())), box), rest);
   const draw = state.action === 'word' ? word : shapes.find((s) => s.action === state.action).draw;
   return landed(box, fitBounds(sampleShape(draw, places(box)), box), rest);
 }
@@ -169,7 +172,7 @@ const onEdges = () => {
   return landed(box, [...along(18, r.width - copy.width - 40, 5), ...along(copy.left - r.left + 6, copy.width - 12, 2)], { rest: 'leave', shy: true });
 };
 const scenes = createScenes(m, [
-  { name: 'stage', active: () => inView(stage) && (state.cheer || (state.action !== 'fly' && state.action !== 'scatter' && !(state.action === 'draw' && !state.line))), variant: () => [state.cheer ? 'cheer' : state.action, text(), state.lines, rev, state.codeOpen].join('|'), pose: stagePose },
+  { name: 'stage', active: () => inView(stage) && (state.cheer || (state.action !== 'fly' && state.action !== 'scatter' && !(state.action === 'draw' && !state.line) && !(state.action === 'picture' && !state.picture))), variant: () => [state.cheer ? 'cheer' : state.action, text(), state.lines, state.pictures, state.pictureMode, state.action === 'picture' ? theme() : '', rev, state.codeOpen].join('|'), pose: stagePose },
   { name: 'wire', active: () => inView(sections[0]), variant: () => `${rev}|${layout}`, pose: wirePose },
   { name: 'scenes', active: () => inView(sections[1]), variant: () => `${rev}|${layout}`, pose: () => shapeIn(perchOf('scenes'), braces, { rest: 'circle', zone: orbitAbove(docBox(perchOf('scenes'))), keep: 40 }) },
   { name: 'shy', active: () => inView(sections[2]), variant: () => `${rev}|${layout}`, pose: () => shapeIn(perchOf('shy'), ring, { rest: 'leave', shy: true }) },
@@ -210,14 +213,17 @@ function radioGroup(el, items, label, onPick) {
 const pickGlyph = radioGroup($('glyphs'), glyphs.map((g) => ({ ...g, svg: `<svg class="glyph" viewBox="${g.view}" aria-hidden="true"><path d="${g.glyph.path}"/></svg>` })), (g) => g.name, (i) => {
   state.glyph = i; pickGlyph(i); m.setGlyph(glyphNow()); m.setColors(colorsNow()); showCode(); dismissHint();
 });
-const pickShape = radioGroup($('shapes'), shapes.map((s) => ({ ...s, svg: `<svg viewBox="0 0 24 24" aria-hidden="true">${s.icon}</svg>` })), (s) => s.name, (i) => choose(shapes[i].action));
+// the picture button always opens the picker, to change the picture as well as to choose the first one
+const pickShape = radioGroup($('shapes'), shapes.map((s) => ({ ...s, svg: `<svg viewBox="0 0 24 24" aria-hidden="true">${s.icon}</svg>` })), (s) => s.name, (i) => (shapes[i].action === 'picture' ? pickPicture() : choose(shapes[i].action)));
 
 function choose(action) {
   state.action = action; dismissHint();
   const i = shapes.findIndex((s) => s.action === action); pickShape(i < 0 ? null : i);
   stage.classList.toggle('drawing', action === 'draw');
   if (action === 'draw' && !state.line) say('Drag on the sky to draw a line.');
+
   if (scrollY > innerHeight * 0.45 && action !== 'fly' && action !== 'scatter') scrollTo({ top: 0, behavior: reducedMotion() ? 'auto' : 'smooth' });
+  if (action !== 'picture') sizeBack();
   scenes.update();
   if (action === 'scatter') m.scatter();
   showCode();
@@ -257,10 +263,60 @@ slider('count', (v) => v, (v) => { state.count = v; m.setCount(v); });
 slider('scale', (v) => `${v} %`, (v) => { state.scale = v / 100; m.setGlyph(glyphNow()); });
 slider('density', (v) => `${v} %`, (v) => { state.density = v / 100; });
 
+/* ——— Pictures: chosen, dropped or pasted; read at 360 px across, then the flock lands on them ——— */
+const pictureFile = $('picture-file');
+// as many birds as the picture's detail asks for: half the flock for a plain shape, the others circling above, up to
+// three times the flock for a photo, birds joining it ("How many" shows it, and gives it back when the flock leaves the
+// picture). "Places on the shape" still tunes it
+const pictureCount = () => { const s = shareFor(state.pictureDetail); return Math.min(state.count, Math.round(state.count * state.density * (s >= 1 ? 1 / 1.08 : s))); };
+const MOST = +$('count').max;
+function sizeForPicture() {
+  const before = state.countBefore ?? state.count, s = shareFor(state.pictureDetail);
+  state.countBefore = before;
+  // no more than the slider allows: past a thousand birds or so, a modest machine struggles
+  showCount(Math.min(MOST, Math.max(before, Math.round((before * s * 1.08) / 20) * 20)));
+}
+function sizeBack() { if (state.countBefore == null) return; const n = state.countBefore; state.countBefore = null; showCount(n); }
+// the count, set and shown on its slider
+function showCount(n) { state.count = n; const el = $('count'); el.value = n; $('count-value').textContent = n; m.setCount(n); }
+// in colour; tones on a dark sky sit on the light of the picture, on a light sky on its dark
+const pictureOptions = () => ({ colors: true, ...(state.pictureMode ? { mode: state.pictureMode } : {}), ...((state.pictureMode || state.pictureKind) === 'tones' && theme() === 'dark' ? { invert: true } : {}) });
+// the picture's colours, kept readable on the sky: none darker than a dark sky allows, none lighter than a light one
+const legible = (pts) => {
+  const [lo, hi] = theme() === 'dark' ? [0.5, 1] : [0, 0.55];
+  return pts.map(([x, y, c]) => {
+    const n = parseInt(c.slice(1), 16), rgb = [n >> 16, (n >> 8) & 255, n & 255], l = (Math.max(...rgb) + Math.min(...rgb)) / 510;
+    if (l >= lo && l <= hi) return [x, y, c];
+    // towards white or black, as much as needed, keeping the hue
+    const t = l < lo ? (lo - l) / (1 - l) : (l - hi) / l, to = l < lo ? 255 : 0;
+    return [x, y, `rgb(${rgb.map((v) => Math.round(v + (to - v) * t)).join(',')})`];
+  });
+};
+function pickPicture() {
+  if (state.picture) choose('picture'); else { pickShape(null); say('Choose a picture, or drop one on the page.'); }
+  pictureFile.click();
+}
+async function usePicture(file) {
+  if (!file || !file.type.startsWith('image/')) return;
+  try {
+    const bitmap = await createImageBitmap(file);
+    state.picture = pixelsOf(bitmap, 360); bitmap.close?.();
+    state.pictureKind = modeOf(toneOf(state.picture, 90, 80)); state.pictureDetail = detailOf(state.picture); state.pictures++;
+    sizeForPicture();
+    choose('picture'); say(`The flock draws ${file.name || 'the picture'}.`);
+  } catch { say('This picture could not be read.'); }
+}
+pictureFile.addEventListener('change', () => { usePicture(pictureFile.files[0]); pictureFile.value = ''; });
+addEventListener('dragover', (e) => { if ([...e.dataTransfer.items].some((i) => i.kind === 'file')) { e.preventDefault(); stage.classList.add('dropping'); } });
+addEventListener('dragleave', (e) => { if (!e.relatedTarget) stage.classList.remove('dropping'); });
+addEventListener('drop', (e) => { e.preventDefault(); stage.classList.remove('dropping'); usePicture(e.dataTransfer.files[0]); });
+addEventListener('paste', (e) => { const item = [...(e.clipboardData?.items || [])].find((i) => i.type.startsWith('image/')); if (item) { e.preventDefault(); usePicture(item.getAsFile()); } });
+$('picture-mode').addEventListener('change', (e) => { state.pictureMode = e.target.value; if (state.action === 'picture') scenes.update(); showCode(); });
+
 /* ——— Theme ——— */
 const themeButton = $('theme');
 const showTheme = () => { themeButton.setAttribute('aria-label', theme() === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'); themeButton.dataset.tip = theme() === 'dark' ? 'Light theme' : 'Dark theme'; };
-themeButton.onclick = () => { root.dataset.theme = theme() === 'dark' ? 'light' : 'dark'; store.set('theme', theme()); showTheme(); m.setColors(colorsNow()); showCode(); };
+themeButton.onclick = () => { root.dataset.theme = theme() === 'dark' ? 'light' : 'dark'; store.set('theme', theme()); showTheme(); m.setColors(colorsNow()); if (state.action === 'picture') scenes.update(); showCode(); };
 showTheme();
 
 /* ——— Code panel: the code of this very flock, the values that just changed light up ——— */
@@ -280,7 +336,8 @@ const quote = (s) => `'${s.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`;
 function segments() {
   const g = glyphs[state.glyph], out = [], t = (s) => out.push(s), v = (k, s) => out.push({ k, s });
   const custom = state.glyph !== 0 || glyphNow().scale !== PLAIN_BIRD.scale, box = stageBox();
-  t(`import { createMurmuration, ${custom && state.glyph === 0 ? 'PLAIN_BIRD, ' : ''}sampleShape, fitShape } from '@flogeez/murmuration';\n\n`);
+  const sampler = state.action === 'picture' && state.picture ? 'sampleImage, pixelsOf, detailOf, shareFor' : 'sampleShape';
+  t(`import { createMurmuration, ${custom && state.glyph === 0 ? 'PLAIN_BIRD, ' : ''}${sampler}, fitShape } from '@flogeez/murmuration';\n\n`);
   t(`const m = createMurmuration(canvas, {\n  frame: 'page',\n  count: `); v('count', String(state.count));
   t(`,\n  colors: `); v('colors', `[${colorsNow().map(quote).join(', ')}]`);
   if (custom) {
@@ -295,6 +352,14 @@ function segments() {
   else if (state.action === 'draw' && state.line) {
     const line = lineShape(state.line.filter((_, i) => i % 2 === 0 || i === state.line.length - 1), box);
     t(`const shape = (g) => {\n  g.lineWidth = `); v('width', String(line.width)); t(`;\n  g.stroke(new Path2D(`); v('line', quote(line.path)); t(`));\n};\n`);
+  } else if (state.action === 'picture' && state.picture) {
+    t(`// a picture: its pixels, then its silhouette or its tones\nconst pixels = pixelsOf(image); // an <img>, a canvas, a video frame\n`);
+    const box = stageBox();
+    t(`const box = { width: `); v('width-box', String(Math.round(box.width))); t(`, height: `); v('height-box', String(Math.round(box.height))); t(` };\n`);
+    const o = pictureOptions(), shown = [o.mode && `mode: '${o.mode}'`, 'colors: true', o.invert && 'invert: true'].filter(Boolean).join(', ');
+    t(`// its detail sets the share of the flock that lands on it, the rest circling above\nconst share = shareFor(detailOf(pixels)); // `); v('share', `${Math.round(shareFor(state.pictureDetail) * 100)} %`); t(`\n`);
+    t(`m.perch(fitShape(sampleImage(pixels, `); v('places', String(pictureCount())); t(`, `); v('mode', `{ ${shown} }`); t(`), box), {\n  rest: 'circle', keep: 60, shy: true,\n});\n`);
+    return out;
   } else { t(`const shape = `); v('shape', state.action); t(`; // see the demo's source\n`); }
   t(`const box = { width: `); v('width-box', String(Math.round(box.width))); t(`, height: `); v('height-box', String(Math.round(box.height))); t(` };\n`);
   t(`m.perch(fitShape(sampleShape(shape, `); v('places', String(places(box))); t(`), box), {\n  rest: 'circle', keep: 60, shy: true,\n});\n`);

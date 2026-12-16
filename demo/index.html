@@ -25,7 +25,7 @@
   <section class="stage" id="stage" aria-labelledby="title">
     <h1 class="sr-only" id="title">murmuration: a nuée, a flock that draws shapes</h1>
     <canvas class="ink" id="ink" aria-hidden="true"></canvas>
-    <p class="hint" id="hint"><i lang="fr">Nuée</i> is French for a flock. Type to write, drag to draw.</p>
+    <p class="hint" id="hint"><i lang="fr">Nuée</i> is French for a flock. Type to write, drag to draw, drop a picture.</p>
     <p class="sr-only" aria-live="polite" id="status"></p>
   </section>
 
@@ -73,10 +73,12 @@
   <div class="group" id="shapes" role="radiogroup" aria-label="Shape"><span class="pill" aria-hidden="true"></span></div>
   <button class="tool" id="settings-toggle" type="button" aria-expanded="false" aria-controls="settings" aria-label="Settings" data-tip="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg></button>
   <div class="settings" id="settings" inert>
-    <label class="setting"><span>How many</span><output id="count-value"></output><input id="count" type="range" min="100" max="600" step="20" value="320"></label>
+    <label class="setting"><span>How many</span><output id="count-value"></output><input id="count" type="range" min="100" max="1200" step="20" value="320"></label>
     <label class="setting"><span>Glyph size</span><output id="scale-value"></output><input id="scale" type="range" min="50" max="200" step="10" value="100"></label>
     <label class="setting"><span>Places on the shape</span><output id="density-value"></output><input id="density" type="range" min="50" max="150" step="10" value="100"></label>
+    <label class="setting"><span>A picture, as</span><select id="picture-mode"><option value="">its nature says</option><option value="shape">a silhouette</option><option value="tones">tones</option></select></label>
   </div>
+  <input class="sr-only" id="picture-file" type="file" accept="image/*" tabindex="-1" aria-hidden="true">
 </div>
 
 <aside class="code-panel" id="code-panel" aria-label="Code for this flock" inert>
