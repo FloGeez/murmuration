@@ -104,7 +104,26 @@ flock.draw((column, row, char, colour) => { /* put char (a code point) at the ce
 flock.write('hello');
 ```
 
-`flock.form(shape)` lands on a shape of `sampleShape` (where `OffscreenCanvas` exists), `flock.land(key, places, zone)` perches on places in the flock's pixels (`PX` of them per dot, see `atDot` and `atCell`), `flock.fly()` lets it fly freely, `flock.lead([x, y])` makes it follow a point and `flock.hunt([x, y])` sends a falcon through it. `@flogeez/murmuration/lettering` lays a word out in any font opentype.js reads, and fills any outline on the dot grid.
+`flock.form(shape)` lands on a shape of `sampleShape`, `flock.land(key, places, zone)` perches on places in the flock's pixels (`PX` of them per dot, see `atDot` and `atCell`), `flock.wire()` perches every bird on a wire along the foot of the frame and keeps it there as the frame and the count change (`{ instant: true }` for both: on their places at once), `flock.fly()` lets it fly freely, `flock.lead([x, y])` makes it follow a point and `flock.hunt([x, y])` sends a falcon through it. `@flogeez/murmuration/lettering` lays a word out in any font opentype.js reads.
+
+Where there is no canvas (under Node, or in a worker without `OffscreenCanvas`), `form` draws the shape with `@flogeez/murmuration/pen`: a context that takes a shape's canvas calls and fills the dot grid instead of pixels. Paths, curves, arcs, ellipses, rects and round rects, SVG paths (`new Path2D(d)`), strokes with their width, caps and joins, transforms, the holes (`hollow`), and text in the lettering's font (`flock.useLettering`). Not drawn: images, gradients, clipping, the even-odd rule, SVG arcs.
+
+```js
+import { createPen } from '@flogeez/murmuration/pen';
+
+const g = createPen(120, 80, { lettering });   // a 120 × 80 dot grid; lettering only for fillText
+g.scale(120 / 720, 120 / 720); ring(g);
+const { width, height, data } = g.mask();      // data holds 1 for each dot in
+```
+
+At rest, nothing needs to run. `flock.still()` says every bird is perched; then a step only matters when the pointer comes near, as it startles the perched birds, which circle and land again:
+
+```js
+// each frame: step only while something moves or the pointer is over the flock, and ask for the next frame then
+const moving = !flock.still() || pointer !== null;
+if (moving) flock.step({ time, delta, columns, rows, pointer });
+flock.draw(put);
+```
 
 ## A page in scenes
 

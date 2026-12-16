@@ -5,52 +5,12 @@
  *   const lettering = createLettering(opentype.parse(buffer));
  *   const word = lettering.mask('bonjour', 160, 40);    // { width, height, data }, as large as fits in 160 × 40 dots
  *   const places = placesOf(word, 300);                 // [[x, y], …] in dots
- * edgesOf and fill also fill any outline made of M, L, Q, C and Z commands on the grid. Pure JavaScript, no dependency. */
+ * outline(text, size) gives the word's outline, for a pen (pen.js) that writes text. Pure JavaScript, no dependency. */
 
-/** Lines of an outline, flattened: x0, y0, x1, y1, one after the other. */
-export function edgesOf(commands) {
-  const edges = [];
-  let sx = 0, sy = 0, px = 0, py = 0;
-  const to = (x, y) => { edges.push(px, py, x, y); px = x; py = y; };
-  for (const c of commands) {
-    if (c.type === 'M') { sx = px = c.x; sy = py = c.y; }
-    else if (c.type === 'L') to(c.x, c.y);
-    else if (c.type === 'Q') {
-      const x0 = px, y0 = py;
-      for (let i = 1; i <= 8; i++) { const t = i / 8, u = 1 - t; to(u * u * x0 + 2 * u * t * c.x1 + t * t * c.x, u * u * y0 + 2 * u * t * c.y1 + t * t * c.y); }
-    } else if (c.type === 'C') {
-      const x0 = px, y0 = py;
-      for (let i = 1; i <= 10; i++) {
-        const t = i / 10, u = 1 - t, a = u * u * u, b = 3 * u * u * t, d = 3 * u * t * t, e = t * t * t;
-        to(a * x0 + b * c.x1 + d * c.x2 + e * c.x, a * y0 + b * c.y1 + d * c.y2 + e * c.y);
-      }
-    } else if (c.type === 'Z') to(sx, sy);
-  }
-  return edges;
-}
+import { edgesOf, fill } from './pen.js';
 
-/** An outline filled on a `width` × `height` dot grid whose corner is at (`left`, `top`): a dot is in when its middle is
- * inside the outline (non-zero winding). Returns { width, height, data }, data holding 1 for each dot in. */
-export function fill(edges, left, top, width, height) {
-  const data = new Uint8Array(width * height), crossings = [];
-  for (let row = 0; row < height; row++) {
-    const y = top + row + 0.5;
-    crossings.length = 0;
-    for (let i = 0; i < edges.length; i += 4) {
-      const x0 = edges[i], y0 = edges[i + 1], x1 = edges[i + 2], y1 = edges[i + 3];
-      if ((y0 <= y && y1 > y) || (y1 <= y && y0 > y)) crossings.push([x0 + ((y - y0) / (y1 - y0)) * (x1 - x0), y1 > y0 ? 1 : -1]);
-    }
-    crossings.sort((a, b) => a[0] - b[0]);
-    let winding = 0;
-    for (let i = 0; i < crossings.length - 1; i++) {
-      winding += crossings[i][1];
-      if (!winding) continue;
-      const from = Math.max(0, Math.ceil(crossings[i][0] - left - 0.5)), to = Math.min(width - 1, Math.floor(crossings[i + 1][0] - left - 0.5));
-      for (let col = from; col <= to; col++) data[row * width + col] = 1;
-    }
-  }
-  return { width, height, data };
-}
+// edgesOf and fill now live in pen.js, the canvas for a flock that has none; still exported here
+export { edgesOf, fill };
 
 /** Words in `font`, an opentype.js font: mask(text, width, height) fills `text` on the dot grid, as large as fits. */
 export function createLettering(font) {
@@ -72,14 +32,19 @@ export function createLettering(font) {
       left = Math.min(left, edges[i]); right = Math.max(right, edges[i]);
       top = Math.min(top, edges[i + 1]); bottom = Math.max(bottom, edges[i + 1]);
     }
-    return { edges, left, top, width: right - left, height: bottom - top };
+    return { edges, left, top, width: right - left, height: bottom - top, advance: x };
   };
   const mask = (text, width, height) => {
     const probe = outline(text, 100), size = 100 * Math.min(width / probe.width, height / probe.height);
     const o = outline(text, size);
     return fill(o.edges, o.left, o.top, Math.ceil(o.width) + 1, Math.ceil(o.height) + 1);
   };
-  return { mask };
+  return {
+    mask,
+    /** The outline of `text` at `size` dots to the em, its baseline at y 0 and its start at x 0 (y down): its edges (see
+     * edgesOf), its bounds, its advance, and the font's ascent and descent at that size (descent below the baseline). */
+    outline: (text, size) => ({ ...outline(text, size), ascent: font.ascender * unit * size, descent: -font.descender * unit * size }),
+  };
 }
 
 /** Places on a mask, in dots, about `count` of them: the outline tight (no two closer than a spacing), then the inside on

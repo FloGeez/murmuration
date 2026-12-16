@@ -170,7 +170,7 @@ export function createMurmuration(canvas, opts = {}) {
       }
       const k = dt * (b.away ? SPEED_AWAY : b.t && !b.fright ? SPEED_PERCH : SPEED_FREE);
       if (b.away) { if (offscreen(b)) continue; b.vx += b.ex * 0.14 * k; b.vy += b.ey * 0.14 * k; const v = Math.hypot(b.vx, b.vy); if (v > 4.5) { b.vx = b.vx / v * 4.5; b.vy = b.vy / v * 4.5; } b.x += b.vx * k; b.y += b.vy * k; continue; }
-      let fx = 0, fy = 0;
+      let fx = 0, fy = 0, homing = false;
       // scrolling is faster than the birds: those that fall behind come back in through the nearest edge
       if (!b.t) {
         const y0 = viewY();
@@ -187,7 +187,7 @@ export function createMurmuration(canvas, opts = {}) {
         const px = tx + Math.cos(now * 1.6 + b.ph) * 36, py = ty - 64 + Math.sin(now * 2.1 + b.ph) * 18;
         fx = (px - b.x) * 0.006 - b.vx * 0.04; fy = (py - b.y) * 0.006 - b.vy * 0.04;
       } else if (b.t) {
-        b.fright = 0;
+        b.fright = 0; homing = true;
         const dx = tx - b.x, dy = ty - b.y, d = Math.hypot(dx, dy);
         if (d < 1.2) { b.perched = true; b.x = b.t[0] + origin[0]; b.y = b.t[1] + origin[1]; b.vx = b.vy = 0; continue; }
         const sp = Math.min(d > 300 ? 12 : 5.5, d * 0.08);
@@ -222,6 +222,9 @@ export function createMurmuration(canvas, opts = {}) {
       b.vx += fx * k; b.vy += fy * k;
       const v = Math.hypot(b.vx, b.vy), vmax = b.fright ? 3.2 : b.t ? 12 : b.orb && b.far ? 9 : 3.2, vmin = b.t && !b.fright ? 0 : 1.3;
       if (v > vmax) { b.vx = b.vx / v * vmax; b.vy = b.vy / v * vmax; } else if (v < vmin && v > 0) { b.vx = b.vx / v * vmin; b.vy = b.vy / v * vmin; }
+      // a bird that would fly past its place in this step lands on it: after a slow frame it would otherwise overshoot
+      // it again and again, and circle it
+      if (homing && Math.hypot(tx - b.x, ty - b.y) <= Math.hypot(b.vx, b.vy) * k) { b.perched = true; b.x = tx; b.y = ty; b.vx = b.vy = 0; continue; }
       b.x += b.vx * k; b.y += b.vy * k;
     }
     frozen = now; draw(now);

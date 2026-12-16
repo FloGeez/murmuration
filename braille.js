@@ -7,14 +7,17 @@
  *   flock.step({ time, delta, columns, rows, pointer: [column, row] });
  *   flock.draw((column, row, char, colour) => setCell(cells, x + column, y + row, char, colourOf(colour)));
  *   flock.write('bonjour')    // lands on a word, given a lettering (lettering.js): useLettering(createLettering(font))
- *   flock.form(draw)          // lands on a shape of shapes.js (a 720 × 640 drawing), where OffscreenCanvas exists
+ *   flock.form(draw)          // lands on a shape of shapes.js (a 720 × 640 drawing): on a canvas, or with pen.js
  *   flock.land(key, places, zone)  // perches on places, in the flock's pixels, the spare birds circling the zone
+ *   flock.wire()              // perches on a wire along the foot of the frame, every bird; { instant: true }: at once
+ *   flock.still()             // every bird is perched: step() can wait until the pointer comes near
  *   flock.fly()               // flies freely again
  *   flock.lead([x, y])        // follows a point instead of wandering; lead(null) lets it wander
  *   flock.hunt([x, y])        // a falcon there scatters the birds and takes those it touches; returns how many
  * The flock lives in pixels: a dot stands for PX of them (atDot and atCell turn dots and cells into pixels). */
 
 import { placesOf } from './lettering.js';
+import { createPen, PenPath } from './pen.js';
 
 // A dot stands for PX of the flock's pixels (a 9 × 18 px cell has 4.5 px dots).
 export const PX = 5;
@@ -42,6 +45,8 @@ export function createBraille(opts = {}) {
   let clock = 0, pace = 1;
   // what the flock holds: a word, a shape, places given by key; the zone the spare birds circle
   let lettering = opts.lettering || null, word = null, figure = null, perch = null, zone = null;
+  // on the wire at the foot of the frame: kept there as the frame and the count change; at once on its first frame
+  let wired = false, wireAtOnce = false;
   // the point it follows instead of its wandering one, and the falcon, with the birds it took
   let leader = null, hawk = null, taken = 0;
 
@@ -65,7 +70,13 @@ export function createBraille(opts = {}) {
     }
     vw = w; vh = h; columns = c; rows = r;
     dots = new Uint8Array(c * r); crowd = new Uint8Array(c * r);
+    reform();
+  };
+
+  // what the flock holds, laid out again for a new frame or a new count
+  const reform = () => {
     if (word) write(word); else if (figure) form(figure);
+    else if (wired) { const instant = wireAtOnce; wireAtOnce = false; wire({ instant }); }
   };
 
   const takeOff = (b) => {
@@ -75,8 +86,9 @@ export function createBraille(opts = {}) {
   };
 
   // the flock re-forms: the birds on a place leave it one after the other, from left to right, within half a second;
-  // then each one flies to its new place, or freely, as perch does in murmuration.js
-  const regroup = (places) => {
+  // then each one flies to its new place, or freely, as perch does in murmuration.js. `instant`: each one is on its place
+  // at once
+  const regroup = (places, instant = false) => {
     const before = birds.map((b) => (b.perched && b.t ? b.t : null));
     birds.forEach(takeOff);
     // more places than birds: keep places spread over the whole shape, not only its left part
@@ -87,6 +99,10 @@ export function createBraille(opts = {}) {
     const stride = order.length / Math.max(1, n), placed = new Set();
     for (let j = 0; j < n; j++) { const k = order[Math.floor(j * stride)]; birds[k].t = targets[j]; placed.add(k); }
     if (n) birds.forEach((b, k) => (b.orb = !placed.has(k)));
+    if (instant) {
+      for (const b of birds) if (b.t) { b.x = b.t[0]; b.y = b.t[1]; b.vx = b.vy = 0; b.perched = true; }
+      return;
+    }
     const waiting = birds.map((_, k) => k).filter((k) => before[k]).sort((a, c) => before[a][0] - before[c][0]);
     waiting.forEach((k, r) => {
       const b = birds[k];
@@ -96,7 +112,7 @@ export function createBraille(opts = {}) {
 
   /** Lands on `text`, as large as fits, a little under the middle; the spare birds circle above it. */
   function write(text) {
-    word = text; figure = null; perch = null;
+    word = text; figure = null; perch = null; wired = false;
     if (!lettering || !vw) return;
     const dw = vw / PX, dh = vh / PX;
     // a word is wide and short: in a wide frame, the height is what limits it, so it may take nearly half of it
@@ -108,32 +124,55 @@ export function createBraille(opts = {}) {
   }
 
   /** Lands on a shape drawn on a 720 × 640 canvas (shapes.js), as large as fits, a little low; the spare birds circle
-   * above it. Without OffscreenCanvas (under Node), the flock flies on. */
+   * above it. Without OffscreenCanvas (under Node), pen.js draws it, its text in the lettering's font. */
   function form(draw) {
-    if (typeof OffscreenCanvas === 'undefined') return;
-    word = null; figure = draw; perch = null;
+    word = null; figure = draw; perch = null; wired = false;
     if (!vw) return;
     const dw = Math.floor(vw / PX), dh = Math.floor(vh / PX);
     // a dot is a pixel of the shape's frame, scaled
     const k = Math.min((dw * 0.9) / 720, (dh * 0.84) / 640);
     const width = Math.max(1, Math.round(720 * k)), height = Math.max(1, Math.round(640 * k));
-    const g = new OffscreenCanvas(width, height).getContext('2d', { willReadFrequently: true });
-    if (!g) return;
-    g.scale(k, k); g.fillStyle = g.strokeStyle = '#000'; draw(g);
-    const pixels = g.getImageData(0, 0, width, height).data, data = new Uint8Array(width * height);
-    for (let i = 0; i < data.length; i++) data[i] = pixels[i * 4 + 3] > 128 ? 1 : 0;
+    const data = typeof OffscreenCanvas === 'undefined' ? drawnWithPen(draw, width, height, k) : drawnOnCanvas(draw, width, height, k);
+    if (!data) return;
     const places = placesOf({ width, height, data }, Math.round(birds.length * WRITERS));
     const ox = (dw - width) / 2, oy = (dh - height) * 0.75;
     zone = { x: vw / 2, y: Math.max(12, oy * PX * 0.5), rx: width * PX * 0.3, ry: Math.max(12, oy * PX * 0.4) };
     regroup(places.map(([x, y]) => atDot(ox + x, oy + y)));
   }
 
+  // a shape on a canvas, scaled by k: its opaque pixels
+  const drawnOnCanvas = (draw, width, height, k) => {
+    const g = new OffscreenCanvas(width, height).getContext('2d', { willReadFrequently: true });
+    if (!g) return null;
+    g.scale(k, k); g.fillStyle = g.strokeStyle = '#000'; draw(g);
+    const pixels = g.getImageData(0, 0, width, height).data, data = new Uint8Array(width * height);
+    for (let i = 0; i < data.length; i++) data[i] = pixels[i * 4 + 3] > 128 ? 1 : 0;
+    return data;
+  };
+  // the same with pen.js, where there is no canvas; the shape's Path2D is the pen's while it draws. A shape asking for
+  // what the pen does not draw leaves the flock flying
+  const drawnWithPen = (draw, width, height, k) => {
+    const g = createPen(width, height, { lettering }), own = typeof globalThis.Path2D === 'undefined';
+    if (own) globalThis.Path2D = PenPath;
+    try { g.scale(k, k); draw(g); return g.mask().data; } catch { return null; } finally { if (own) delete globalThis.Path2D; }
+  };
+
   /** Perches on `places`, in pixels; the spare birds circle `spare` ({ x, y, rx, ry }). `key` names the places: landed()
-   * gives it back, so that the caller lands again only when it changes. */
-  function land(key, places, spare) { word = null; figure = null; perch = key; zone = spare; regroup(places); }
+   * gives it back, so that the caller lands again only when it changes. `instant`: the birds are on their places at once. */
+  function land(key, places, spare, { instant = false } = {}) { word = null; figure = null; perch = key; zone = spare; wired = false; regroup(places, instant); }
+
+  /** Perches every bird on a wire along the foot of the frame, a third of them a dot higher, and keeps it there as the
+   * frame and the count change. `instant`: on the wire at once (before its first frame, on that frame). landed() says
+   * 'wire'. */
+  function wire({ instant = false } = {}) {
+    word = null; figure = null; perch = 'wire'; zone = null; wired = true;
+    if (!vw) { wireAtOnce = instant; return; }
+    const n = birds.length;
+    regroup(Array.from({ length: n }, (_, i) => [((i + 0.5) / n) * vw * 0.96 + vw * 0.02, vh - PX * (i % 3 === 0 ? 1.5 : 0.5)]), instant);
+  }
 
   /** The birds leave their places and fly freely. */
-  function fly() { word = null; figure = null; perch = null; zone = null; regroup([]); }
+  function fly() { word = null; figure = null; perch = null; zone = null; wired = false; regroup([]); }
 
   // one step: dt is the elapsed time in frames at 60 Hz, now the time in seconds, mx and my the pointer in pixels
   const advance = (dt, now, mx, my) => {
@@ -167,7 +206,7 @@ export function createBraille(opts = {}) {
         }
       }
       const k = dt * pace * (b.t && !b.fright ? SPEED_PERCH : SPEED_FREE);
-      let fx = 0, fy = 0;
+      let fx = 0, fy = 0, homing = false;
       const tx = b.t ? b.t[0] : 0, ty = b.t ? b.t[1] : 0;
       if (b.fright && b.t && (ms < b.fright || (mx != null && my != null && Math.hypot(tx - mx, ty - my) < 90))) {
         if (ms >= b.fright) b.fright = ms + 300;
@@ -175,7 +214,7 @@ export function createBraille(opts = {}) {
         fx = (px - b.x) * 0.006 - b.vx * 0.04; fy = (py - b.y) * 0.006 - b.vy * 0.04;
         b.n = CROWDED * 0.5;
       } else if (b.t) {
-        b.fright = 0;
+        b.fright = 0; homing = true;
         const dx = tx - b.x, dy = ty - b.y, d = Math.hypot(dx, dy);
         if (d < 1.2) { b.perched = true; b.x = b.t[0]; b.y = b.t[1]; b.vx = b.vy = 0; continue; }
         const sp = Math.min(d > 300 ? 12 : 5.5, d * 0.08);
@@ -233,6 +272,9 @@ export function createBraille(opts = {}) {
       const vmax = b.fright ? 3.2 : b.t ? 12 : far ? 9 : 3.2, vmin = b.t && !b.fright ? 0 : 1.3;
       if (v > vmax) { b.vx = (b.vx / v) * vmax; b.vy = (b.vy / v) * vmax; }
       else if (v < vmin && v > 0) { b.vx = (b.vx / v) * vmin; b.vy = (b.vy / v) * vmin; }
+      // a bird that would fly past its place in this step lands on it: with long steps (a slow terminal), it would
+      // otherwise overshoot it again and again, and circle it
+      if (homing && Math.hypot(b.t[0] - b.x, b.t[1] - b.y) <= Math.hypot(b.vx, b.vy) * k) { b.perched = true; b.x = b.t[0]; b.y = b.t[1]; b.vx = b.vy = 0; continue; }
       b.x += b.vx * k; b.y += b.vy * k;
     }
     if (taken) for (let i = birds.length - 1; i >= 0; i--) if (Number.isNaN(birds[i].x)) birds.splice(i, 1);
@@ -243,12 +285,12 @@ export function createBraille(opts = {}) {
     const count = Math.max(20, Math.min(20000, Math.round(n)));
     while (birds.length < count) birds.push(bird());
     birds.length = count;
-    if (word) write(word); else if (figure) form(figure);
+    reform();
   }
   setCount(opts.count ?? 300);
 
   return {
-    setCount, write, form, land, fly,
+    setCount, write, form, land, wire, fly,
     /** Words for write(): a lettering of lettering.js. */
     useLettering(l) { lettering = l; if (word) write(word); },
     setShades(s) { shades = s; },
@@ -282,6 +324,9 @@ export function createBraille(opts = {}) {
     lead(point) { leader = point; },
     hunt(at) { hawk = at; const n = taken; taken = 0; return n; },
     size: () => birds.length,
+    /** Every bird is perched, none about to leave: nothing moves until the pointer comes near or the flock is told
+     * something, so a step can wait. Spare birds circling a zone are never still. */
+    still: () => birds.every((b) => b.perched && !b.wait),
     writing: () => word !== null,
     landed: () => perch,
     shape: () => figure,
